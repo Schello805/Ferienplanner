@@ -567,7 +567,7 @@ export const SetupWizard = () => {
               <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
                 <div className="text-sm font-extrabold text-slate-900 dark:text-white">Jahres-Digest</div>
                 <div className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                  Zeitraum: heute bis 31.12. (ab 01.12. zusätzlich Hinweis fürs Folgejahr)
+                  Monatlich: aktuelles Jahr plus Ausblick ins Folgejahr für die nächsten sechs Monate. Offene Tage nur ab heute.
                 </div>
 
                 <label className="mt-3 flex items-center justify-between gap-3 text-sm font-semibold text-slate-700 dark:text-slate-100">

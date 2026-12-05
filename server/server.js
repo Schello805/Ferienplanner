@@ -20,6 +20,7 @@ import {
   validatePublicBaseUrl,
 } from './lib/http.js';
 import { getBearerToken, getRequestedCalendarSlug } from './lib/auth-context.js';
+import { getDigestPeriods, renderDigest } from './lib/digest.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1538,7 +1539,7 @@ function formatMultilineHtml(value) {
   return escapeHtml(value).replace(/\r?\n/g, '<br />');
 }
 
-async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previewText, headline, subline, bodyHtml, ctaUrl, ctaText, footerReason, footerActionUrl = '', footerActionText = '' }) {
+async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previewText, headline, subline, bodyHtml, bodyText = '', ctaUrl, ctaText, footerReason, footerActionUrl = '', footerActionText = '' }) {
   const smtp = await getEffectiveSmtpSettings();
   const baseUrl = resolvePublicBaseUrl(req, smtp);
   const safeBaseUrl = String(baseUrl).replace(/\/$/, '');
@@ -1607,14 +1608,14 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
                   <img src="${resolvedLogoSrc}" width="32" height="32" alt="${appName}" style="display:block;width:32px;height:32px;max-width:32px;max-height:32px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff" />
                   <div style="min-width:0">
                     <div style="font-weight:800;font-size:18px;letter-spacing:-0.02em">${appName}</div>
-                    <div style="margin-top:6px;font-size:13px;color:#64748b">${String(subline || '')}</div>
+                    <div style="margin-top:6px;font-size:13px;color:#64748b">${escapeHtml(subline || '')}</div>
                   </div>
                 </div>
               </td>
             </tr>
             <tr>
               <td style="padding:16px 20px 20px 20px;color:#0f172a">
-                <div style="font-weight:800;font-size:16px;letter-spacing:-0.01em">${String(headline || '')}</div>
+                <div style="font-weight:800;font-size:16px;letter-spacing:-0.01em">${escapeHtml(headline || '')}</div>
                 <div style="height:10px"></div>
                 <div style="font-size:14px;line-height:1.55;color:#334155">${bodyHtml || ''}</div>
                 ${resolvedCtaUrl ? `
@@ -1625,24 +1626,14 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
                       <a href="${resolvedCtaUrl}" style="display:inline-block;padding:12px 16px;font-weight:800;font-size:14px;color:#0b1220;text-decoration:none">${String(ctaText || 'Öffnen')}</a>
                     </td>
                   </tr>
-                </table>
-                <div style="height:16px"></div>
-                <div style="font-size:12px;line-height:1.5;color:#475569">
-                  Falls der Button nicht funktioniert, öffne diesen Link:
-                  <div style="margin-top:8px;word-break:break-all">
-                    <a href="${resolvedCtaUrl}" style="color:#0284c7;text-decoration:underline">${resolvedCtaUrl}</a>
-                  </div>
-                </div>` : ''}
+                </table>` : ''}
               </td>
             </tr>
           </table>
-          <div style="max-width:560px;margin-top:10px;color:#64748b;font-size:11px;line-height:1.4">
-            <div>${String(footerReason || '').replace(/</g, '&lt;')}</div>
-            ${resolvedFooterActionUrl ? `
-            <div style="margin-top:6px">
-              <a href="${resolvedFooterActionUrl}" style="color:#0284c7;text-decoration:underline">${escapeHtml(footerActionText || 'Einstellungen ändern')}</a>
-            </div>` : ''}
-            <div style="margin-top:6px">
+          <div style="max-width:560px;margin-top:8px;color:#64748b;font-size:11px;line-height:1.35">
+            ${footerReason ? `<div style="margin-bottom:3px">${escapeHtml(footerReason)}</div>` : ''}
+            <div>
+              ${resolvedFooterActionUrl ? `<a href="${resolvedFooterActionUrl}" style="color:#0284c7;text-decoration:underline">${escapeHtml(footerActionText || 'Einstellungen')}</a><span style="opacity:0.5"> · </span>` : ''}
               <a href="${helpUrl}" style="color:#64748b;text-decoration:underline">Hilfe</a>
               <span style="opacity:0.5"> · </span>
               <a href="${imprintUrl}" style="color:#64748b;text-decoration:underline">Impressum</a>
@@ -1656,7 +1647,7 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
   </body>
 </html>`;
 
-  const plainText = `${String(headline || '')}\n\n${String(previewText || '')}\n\n${resolvedCtaUrl ? `${resolvedCtaUrl}\n\n` : ''}${String(footerReason || '')}${resolvedFooterActionUrl ? `\n${String(footerActionText || 'Einstellungen ändern')}: ${resolvedFooterActionUrl}` : ''}`;
+  const plainText = `${String(headline || '')}\n${String(subline || '')}\n\n${bodyText || String(previewText || '')}\n\n${resolvedCtaUrl ? `${resolvedCtaUrl}\n\n` : ''}${String(footerReason || '')}${resolvedFooterActionUrl ? `\n${String(footerActionText || 'Einstellungen ändern')}: ${resolvedFooterActionUrl}` : ''}`;
 
   const fromValue = String(smtp.fromAddress || '').includes('<')
     ? smtp.fromAddress
@@ -3152,7 +3143,7 @@ function isPublicHoliday(dateString, publicHolidays) {
   return (publicHolidays || []).some((h) => h.date === dateString);
 }
 
-async function computeUnattendedDates({ db, calendarId, startDate, endDate }) {
+export async function computeCareSummary({ db, calendarId, startDate, endDate }) {
   const stateCode = await loadCalendarStateCode(db, calendarId);
   const rules = await loadCalendarRecurringRules(db, calendarId);
 
@@ -3183,6 +3174,7 @@ async function computeUnattendedDates({ db, calendarId, startDate, endDate }) {
   const vacationsMap = new Map(vacations.map((v) => [String(v.date), String(v.userId || '')]));
 
   const unattendedDates = [];
+  let attendedCount = 0;
 
   for (let d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()); d <= endDate; d.setDate(d.getDate() + 1)) {
     const year = d.getFullYear();
@@ -3233,16 +3225,25 @@ async function computeUnattendedDates({ db, calendarId, startDate, endDate }) {
 
     if (!hasP1 && !hasP2 && !hasCare && !isP1Free && !isP2Free) {
       unattendedDates.push(dateString);
-    }
+    } else attendedCount++;
   }
 
-  return unattendedDates;
+  return { attendedCount, unattendedDates };
 }
 
-async function sendDigestForCalendar({ req, db, calendarId, startDate, endDate, includeNextYearHint }) {
-  const unattendedDates = await computeUnattendedDates({ db, calendarId, startDate, endDate });
-  const calendarRow = await dbGet(db, 'SELECT name FROM calendars WHERE id = ? LIMIT 1', [calendarId]);
+export async function sendDigestForCalendar({ req, db, calendarId, periods, today }) {
+  const summaries = [];
+  for (const period of periods) {
+    const summary = await computeCareSummary({ db, calendarId, startDate: parseLocalDateInput(period.start), endDate: parseLocalDateInput(period.end) });
+    summaries.push({ ...period, attendedCount: summary.attendedCount, unattendedDates: summary.unattendedDates.filter((date) => date >= today) });
+  }
+  const unattendedCount = summaries.reduce((sum, summary) => sum + summary.unattendedDates.length, 0);
+  const calendarRow = await dbGet(db, 'SELECT name, slug FROM calendars WHERE id = ? LIMIT 1', [calendarId]);
   const calendarName = String(calendarRow?.name || 'Kalender');
+  const calendarPath = calendarRow?.slug ? `/k/${encodeURIComponent(calendarRow.slug)}` : '/app';
+  const smtp = await getEffectiveSmtpSettings();
+  const calendarUrl = `${resolvePublicBaseUrl(req, smtp)}${calendarPath}`;
+  const digest = renderDigest({ periods: summaries, calendarPath: calendarUrl });
 
   const members = await dbAll(
     db,
@@ -3261,43 +3262,28 @@ async function sendDigestForCalendar({ req, db, calendarId, startDate, endDate, 
     const settings = await getNotificationSettings(db, userId);
     if (!settings.enabled || !settings.digestEnabled) continue;
 
-    if (settings.digestMode === 'threshold' && unattendedDates.length <= settings.digestThresholdDays) {
+    if (settings.digestMode === 'threshold' && unattendedCount <= settings.digestThresholdDays) {
       continue;
     }
-
-    const rangeLabel = `${formatGermanDate(startDate)} bis ${formatGermanDate(endDate)}`;
-    const unattendedPreview = unattendedDates.slice(0, 25);
-    const extraCount = unattendedDates.length - unattendedPreview.length;
-
-    const listHtml = unattendedDates.length === 0
-      ? '<div>Keine unbetreuten Tage gefunden. 👍</div>'
-      : `<div>Unbetreute Tage: <strong>${unattendedDates.length}</strong></div>`
-        + '<div style="height:10px"></div>'
-        + `<ul style="margin:0;padding-left:18px">${unattendedPreview.map((d) => `<li>${formatGermanDate(d)}</li>`).join('')}</ul>`
-        + (extraCount > 0 ? `<div style="height:10px"></div><div>… und ${extraCount} weitere.</div>` : '');
-
-    const hintHtml = includeNextYearHint
-      ? '<div style="height:14px"></div><div><strong>Hinweis:</strong> Ab Dezember lohnt es sich, bereits die Planung für das Folgejahr zu starten.</div>'
-      : '';
 
     await sendBrandedEmail({
       req,
       to: email,
-      subject: `Mein Ferienplaner: Jahresübersicht Betreuung (${new Date().getFullYear()})`,
-      previewText: `Übersicht unbetreuter Tage (${rangeLabel}).`,
+      subject: `Mein Ferienplaner: Betreuung ${summaries.map((summary) => summary.year).join(' / ')}`,
+      previewText: unattendedCount ? `${unattendedCount} Tage noch offen · ${calendarName}` : `Alles betreut · ${calendarName}`,
       headline: 'Betreuungs-Übersicht',
       subline: calendarName,
-      bodyHtml: `<div>Zeitraum: <strong>${rangeLabel}</strong></div><div style="height:12px"></div>${listHtml}${hintHtml}`,
-      ctaUrl: `${getPublicBaseUrl(req, PORT)}/app`,
-      ctaText: 'Kalender öffnen',
-      footerReason: 'Du erhältst diese E-Mail, weil du Benachrichtigungen (Jahresübersicht) aktiviert hast.',
-      footerActionUrl: `${getPublicBaseUrl(req, PORT)}/app?tab=notifications`,
-      footerActionText: 'E-Mail-Einstellungen ändern',
+      bodyHtml: digest.html,
+      bodyText: digest.text,
+      footerReason: 'Monatliche Betreuungsübersicht.',
+      footerActionUrl: `${calendarUrl}?tab=notifications`,
+      footerActionText: 'E-Mail-Einstellungen',
     });
   }
 
   return {
-    unattendedCount: unattendedDates.length,
+    unattendedCount,
+    periods: summaries.map(({ year, start, end, attendedCount, unattendedDates }) => ({ year, start, end, attendedCount, unattendedCount: unattendedDates.length })),
   };
 }
 
@@ -3313,18 +3299,14 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
     );
     const digestRunId = Number(runRow?.lastID);
 
-    const today = new Date();
-    const year = today.getFullYear();
-    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const end = new Date(year, 11, 31);
-    const includeNextYearHint = today.getMonth() >= 11;
+    const { year, today, periods } = getDigestPeriods();
 
     const calendars = await dbAll(db, 'SELECT id FROM calendars ORDER BY id ASC');
     const results = [];
     for (const cal of calendars) {
       const calendarId = Number(cal.id);
       if (!Number.isInteger(calendarId) || calendarId <= 0) continue;
-      const result = await sendDigestForCalendar({ req, db, calendarId, startDate: start, endDate: end, includeNextYearHint });
+      const result = await sendDigestForCalendar({ req, db, calendarId, periods, today });
       results.push({ calendarId, ...result });
     }
 
@@ -3349,7 +3331,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
       calendars: results.length,
     });
 
-    return res.json({ success: true, year, range: { start: normalizeDateOnly(formatDateOnlyUtc(new Date(Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())))), end: `${year}-12-31` }, results });
+    return res.json({ success: true, year, range: { start: periods[0].start, end: periods[0].end }, periods, results });
   } catch (error) {
     const startedAt = new Date().toISOString();
     try {

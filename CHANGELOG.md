@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+- Monatliche Betreuungs-Mail mit kompakten Kennzahlen, gruppierten offenen Tagen und getrenntem Ausblick ins Folgejahr innerhalb der nächsten sechs Monate
+- E-Mail-Footer verkleinert; Kalender- und Einstellungslinks öffnen direkt den passenden Kalender und das gewählte Jahr
+
 - „Passwort vergessen?“ ergänzt: einmaliger E-Mail-Link (30 Minuten gültig), Hinweis auf den Benutzernamen und Abmeldung bestehender Sitzungen nach dem Zurücksetzen
 
 - Irreführende Meldung „Sitzung abgelaufen“ bei abgelehnten Anmeldungen und falschen aktuellen Passwörtern verhindert

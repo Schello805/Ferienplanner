@@ -22,6 +22,7 @@ const RouteFallback = () => (
 
 const CalendarSlugRoute = () => {
   const { slug } = useParams();
+  const location = useLocation();
 
   if (typeof window !== 'undefined' && slug) {
     try {
@@ -31,7 +32,7 @@ const CalendarSlugRoute = () => {
     }
   }
 
-  return <Navigate to="/app" replace />;
+  return <Navigate to={`/app${location.search}${location.hash}`} replace />;
 };
 
 const RootRoute = () => {

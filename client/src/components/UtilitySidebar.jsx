@@ -298,7 +298,7 @@ const NotificationPanel = () => {
                         <InfoTip text="Diese E-Mail fasst unbetreute Tage zusammen (basierend auf Schulferien/Feiertagen, eingetragenen Urlauben/Kindern und deinen wiederkehrenden Regeln)." />
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Zeitraum: heute bis 31.12. (Ab 01.12. zusätzlich Hinweis, dass du mit der Planung fürs Folgejahr starten solltest.)
+                        Monatlich: aktuelles Jahr plus Ausblick ins Folgejahr für die nächsten sechs Monate. Offene Tage nur ab heute.
                     </div>
 
                     <label className="flex items-center justify-between gap-3 pt-2 text-sm">

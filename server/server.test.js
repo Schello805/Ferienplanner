@@ -6,6 +6,8 @@ import path from 'node:path';
 import sqlite3 from 'sqlite3';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
+import axios from 'axios';
+import { getDigestPeriods } from './lib/digest.js';
 
 async function testPasswordRecovery(t) {
   const saved = { ...process.env };
@@ -98,7 +100,7 @@ await new Promise((resolve, reject) => {
   db.close((error) => error ? reject(error) : resolve());
 });
 
-const { app, startServer, stopRuntimeMetrics, selectSchoolHolidaysForCalendarYear } = await import('./server.js');
+const { app, startServer, stopRuntimeMetrics, selectSchoolHolidaysForCalendarYear, sendDigestForCalendar } = await import('./server.js');
 const { buildIssues, cleanupOperationalData } = await import('./maintenance.js');
 const server = await new Promise((resolve) => {
   const instance = startServer(0);
@@ -728,6 +730,67 @@ test('digest endpoint accepts static timer token', async () => {
       delete process.env.DIGEST_ADMIN_TOKEN;
     } else {
       process.env.DIGEST_ADMIN_TOKEN = previousToken;
+    }
+  }
+});
+
+test('compact digest separates years, filters past gaps, and applies preferences to the combined outlook', async (t) => {
+  const saved = { ...process.env };
+  Object.assign(process.env, { SMTP_HOST: 'fake.test', SMTP_USER: 'fake', SMTP_PASS: 'fake', PUBLIC_BASE_URL: 'https://calendar.test' });
+  const mails = [];
+  t.mock.method(nodemailer, 'createTransport', () => ({ sendMail: async (mail) => { mails.push(mail); } }));
+  t.mock.method(axios, 'get', async () => ({ data: [] }));
+  const users = [];
+  let calendarId;
+  try {
+    await withDb(async (db) => {
+      for (const name of ['digest-owner', 'digest-threshold', 'digest-disabled']) {
+        users.push((await db.run('INSERT INTO users (username,email,emailVerified,passwordHash,passwordSalt,isAdmin) VALUES (?,?,1,?,?,0)', [name, `${name}@example.test`, 'unused', 'unused'])).lastID);
+      }
+      calendarId = (await db.run('INSERT INTO calendars (name,slug,ownerUserId,stateCode) VALUES (?,?,?,?)', ['Family <Test>', 'digest-family', users[0], 'HB'])).lastID;
+      for (const user of users) await db.run('INSERT INTO calendar_memberships (calendarId,userId,role) VALUES (?,?,?)', [calendarId, user, 'editor']);
+      await db.run("INSERT INTO notification_settings (userId,digestMode,digestThresholdDays) VALUES (?,'threshold',2)", [users[1]]);
+      await db.run('INSERT INTO notification_settings (userId,digestEnabled) VALUES (?,0)', [users[2]]);
+      const childId = (await db.run('INSERT INTO children (calendarId,name,usesSchoolHolidays) VALUES (?,?,0)', [calendarId, 'Test child'])).lastID;
+      for (const [start, end] of [['2026-01-05', '2026-01-05'], ['2026-02-02', '2026-02-02'], ['2026-12-14', '2026-12-16'], ['2027-01-04', '2027-01-05'], ['2027-07-05', '2027-07-05']]) {
+        await db.run('INSERT INTO child_free_days (calendarId,childId,startDate,endDate) VALUES (?,?,?,?)', [calendarId, childId, start, end]);
+      }
+      await db.run('INSERT INTO vacation_entries (calendarId,date,userId) VALUES (?,?,?)', [calendarId, '2026-12-14', 'p1']);
+      await db.run('INSERT INTO vacation_entries (calendarId,date,userId) VALUES (?,?,?)', [calendarId, '2026-02-02', 'p2']);
+      await db.run('INSERT INTO vacation_entries (calendarId,date,userId) VALUES (?,?,?)', [calendarId, '2027-01-04', 'both']);
+      const { periods, today } = getDigestPeriods(new Date('2026-12-05T12:00:00Z'));
+      const result = await sendDigestForCalendar({ db: db.raw, calendarId, periods, today });
+      assert.equal(result.unattendedCount, 3);
+      assert.deepEqual(result.periods.map((period) => [period.year, period.attendedCount, period.unattendedCount]), [[2026, 2, 2], [2027, 1, 1]]);
+      assert.deepEqual(mails.map((mail) => mail.to).sort(), ['digest-owner@example.test', 'digest-threshold@example.test']);
+      const mail = mails[0];
+      assert.match(mail.subject, /2026 \/ 2027/);
+      assert.match(mail.html, /Family &lt;Test&gt;/);
+      assert.match(mail.html, /15.–16.12.2026/);
+      assert.match(mail.html, /05.01.2027/);
+      assert.doesNotMatch(mail.html, /05.01.2026|05.07.2027|Falls der Button nicht funktioniert/);
+      assert.match(mail.html, /https:\/\/calendar.test\/k\/digest-family\?year=2027/);
+      assert.match(mail.html, /https:\/\/calendar.test\/k\/digest-family\?tab=notifications/);
+      assert.match(mail.text, /2 betreut · 2 noch offen/);
+      assert.match(mail.text, /1 betreut · 1 noch offen/);
+      await db.run('UPDATE notification_settings SET digestThresholdDays = 3 WHERE userId = ?', [users[1]]);
+      mails.length = 0;
+      await sendDigestForCalendar({ db: db.raw, calendarId, periods, today });
+      assert.deepEqual(mails.map((mail) => mail.to), ['digest-owner@example.test']);
+    });
+  } finally {
+    await withDb(async (db) => {
+      if (calendarId) {
+        for (const table of ['child_free_days', 'children', 'vacation_entries', 'calendar_memberships']) await db.run(`DELETE FROM ${table} WHERE calendarId = ?`, [calendarId]);
+        await db.run('DELETE FROM calendars WHERE id = ?', [calendarId]);
+      }
+      for (const user of users) {
+        await db.run('DELETE FROM notification_settings WHERE userId = ?', [user]);
+        await db.run('DELETE FROM users WHERE id = ?', [user]);
+      }
+    });
+    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'PUBLIC_BASE_URL']) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
     }
   }
 });
