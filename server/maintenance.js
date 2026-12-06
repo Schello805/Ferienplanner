@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
-import sqlite3 from 'sqlite3';
+import sqlite3 from './lib/sqlite.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const DB_PATH = process.env.DB_PATH || path.join(path.dirname(__filename), 'data', 'database.sqlite');

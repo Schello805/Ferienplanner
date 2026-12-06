@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import sqlite3 from 'sqlite3';
+import sqlite3 from './lib/sqlite.js';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import axios from 'axios';
@@ -859,3 +859,57 @@ test('anonymous feedback has a server-side request budget', async () => {
 });
 
 test('password recovery emails a hashed, expiring, single-use token and revokes sessions', testPasswordRecovery);
+
+test('manual digest requires SMTP, prevents duplicate runs and reports delivery failures', async (t) => {
+  const login = await request('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'updated12345' }) });
+  assert.equal(login.response.status, 200);
+  const headers = { Authorization: `Bearer ${login.data.token}` };
+  const previous = await withDb((db) => db.get('SELECT id,success FROM digest_runs ORDER BY id DESC LIMIT 1'));
+  const missingSmtp = await request('/api/admin/digest/run', { method: 'POST', headers });
+  assert.equal(missingSmtp.response.status, 503);
+  assert.deepEqual(await withDb((db) => db.get('SELECT id,success FROM digest_runs ORDER BY id DESC LIMIT 1')), previous);
+  const saved = { ...process.env };
+  Object.assign(process.env, { SMTP_HOST: 'fake.test', SMTP_USER: 'fake', SMTP_PASS: 'fake', PUBLIC_BASE_URL: 'https://calendar.test' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let entered = false;
+  let deliveries = 0;
+  let fail = false;
+  t.mock.method(nodemailer, 'createTransport', () => ({ sendMail: async () => {
+    entered = true;
+    await gate;
+    if (fail) throw new Error('Simulated SMTP failure');
+    deliveries++;
+  } }));
+  let pendingRun;
+  try {
+    pendingRun = request('/api/admin/digest/run', { method: 'POST', headers });
+    for (let attempt = 0; !entered && attempt < 200; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(entered, 'manual run reaches SMTP');
+    assert.equal((await request('/api/admin/digest/run', { method: 'POST', headers })).response.status, 409);
+    release();
+    const sent = await pendingRun;
+    assert.equal(sent.response.status, 200);
+    assert.equal(sent.data.sentCount, deliveries);
+    assert.ok(deliveries > 0);
+    const status = await request('/api/admin/digest/status', { headers });
+    assert.equal(status.data.status.meta.trigger, 'manual');
+    assert.equal(status.data.status.meta.sentCount, deliveries);
+    const duplicate = await request('/api/admin/digest/run', { method: 'POST', headers });
+    assert.equal(duplicate.response.status, 429);
+    assert.ok(duplicate.response.headers.get('retry-after'));
+    assert.equal(deliveries, sent.data.sentCount);
+    await withDb((db) => db.run("UPDATE digest_runs SET finishedAt = '2000-01-01T00:00:00.000Z'"));
+    fail = true;
+    assert.equal((await request('/api/admin/digest/run', { method: 'POST', headers })).response.status, 500);
+    assert.equal((await request('/api/admin/digest/status', { headers })).data.status.success, false);
+    fail = false;
+    assert.equal((await request('/api/admin/digest/run', { method: 'POST', headers })).response.status, 200, 'failed runs release the sending lock');
+  } finally {
+    release();
+    if (pendingRun) await pendingRun;
+    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'PUBLIC_BASE_URL']) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  }
+});

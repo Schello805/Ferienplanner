@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- Verwundbare tar/node-gyp-Installationskette durch das integrierte SQLite-Modul aus Node >= 22.13 ersetzt; bestehende Datenbankdateien bleiben unverändert nutzbar
+- React Router und cross-spawn auf korrigierte Versionen aktualisiert
+- Admin-Button zum manuellen Versand der Betreuungs-Mail ergänzt, mit Bestätigung, Schutz vor Doppelversand und Anzeige der Mailanzahl
+
 - Monatliche Betreuungs-Mail mit kompakten Kennzahlen, gruppierten offenen Tagen und getrenntem Ausblick ins Folgejahr innerhalb der nächsten sechs Monate
 - E-Mail-Footer verkleinert; Kalender- und Einstellungslinks öffnen direkt den passenden Kalender und das gewählte Jahr
 

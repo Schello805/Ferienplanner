@@ -2,7 +2,7 @@
   "name": "ferienplanung",
   "private": true,
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "npm --prefix server start",

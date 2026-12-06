@@ -93,9 +93,18 @@ ist `/var/lib/ferienplaner/database.sqlite`. Environment-Datei und Backups werde
 gegen Zugriffe anderer Benutzer abgesichert. Bestehende Sitzungen werden beim
 ersten Start automatisch auf gehashte Tokens migriert.
 
-SQLite 6 benoetigt fuer den nativen Build auf Debian die Pakete `python3`, `make`
-und `g++` (`apt-get install -y python3 make g++`). Das Update prueft die Werkzeuge
-vor dem Build. Node muss systemweit installiert sein, beispielsweise in `/usr/bin`.
+SQLite wird ab Node 22.13 direkt von Node bereitgestellt; ein nativer Build und
+die bisherige tar/node-gyp-Installationskette entfallen. Bestehende Datenbanken
+werden ohne Konvertierung weiterverwendet. SQL laeuft in einem separaten Worker;
+parallele Verbindungen warten kooperativ auf Transaktionssperren.
+Node muss systemweit installiert sein, beispielsweise in `/usr/bin`.
+
+Im Admin-Panel unter **Digest** kann die Betreuungs-Mail mit **Betreuungs-Mails
+jetzt senden** manuell gestartet werden. Der Versand erfordert eine Bestaetigung
+und konfigurierte SMTP-Daten; die Benachrichtigungseinstellungen der Empfaenger
+bleiben wirksam. Parallele Laeufe werden verhindert, erfolgreiche manuelle Laeufe
+sind fuer eine Minute gegen Wiederholung gesperrt. Der monatliche Timer bleibt
+unveraendert. Status, Ausloeser und Mailanzahl werden angezeigt.
 
 In Produktion lauscht das Backend standardmaessig auf `127.0.0.1`. Laeuft der
 Reverse Proxy in einem anderen Container, vor dem Update in

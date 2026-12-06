@@ -38,7 +38,7 @@ Wichtig: **Owner bedeutet nicht globaler Admin**. Jeder neue Account kann Owner 
 
 ### Voraussetzungen
 
-- Node.js (erforderlich: >= 20.19, empfohlen: aktuelle 22.x LTS)
+- Node.js (erforderlich: >= 22.13, empfohlen: aktuelle 22.x LTS)
 - npm
 
 1. **Repository klonen**
@@ -125,19 +125,19 @@ Das Frontend wird einmalig gebaut und vom Backend aus `client/dist` als Static/S
 
 Wichtig:
 
-- Frontend/Tooling erfordern **Node >= 20.19**.
+- Die App erfordert **Node >= 22.13** und verwendet dessen eingebautes SQLite-Modul.
 - Die SQLite DB liegt **außerhalb** des Repos unter `/var/lib/ferienplaner/database.sqlite`, damit `git pull` Updates nicht an die DB kommen.
 
 ### Voraussetzungen
 
-- Node.js (>= 20.19, empfohlen: 22.x LTS)
-- build tools für `sqlite3`
+- Node.js (>= 22.13, empfohlen: aktuelle 22.x LTS)
+- Kein nativer SQLite-Build und keine zusätzlichen Buildwerkzeuge erforderlich.
 
 Beispiel für Ubuntu:
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential python3 make g++ git
+sudo apt install -y git curl
 ```
 
 ### Automatisches Install (empfohlen)

@@ -61,8 +61,8 @@ ensure_supported_node() {
   raw="${raw#v}"
   major="$(node_major_version)"
   minor="$(printf '%s' "${raw}" | cut -d '.' -f2)"
-  if (( major < 20 )) || { (( major == 20 )) && (( minor < 19 )); }; then
-    fail "Node.js Version zu alt: v${raw} erkannt. Bitte Node.js >= 20.19 installieren (empfohlen: aktuelle 22.x LTS)."
+  if (( major < 22 )) || { (( major == 22 )) && (( minor < 13 )); }; then
+    fail "Node.js Version zu alt: v${raw} erkannt. Bitte Node.js >= 22.13 installieren (empfohlen: aktuelle 22.x LTS)."
   fi
 }
 
@@ -72,10 +72,6 @@ ensure_prerequisites() {
   require_command node
   require_command systemctl
   require_command curl
-
-  if ! command -v python3 >/dev/null || ! command -v make >/dev/null || ! command -v g++ >/dev/null; then
-    fail "SQLite 6 benoetigt Buildwerkzeuge. Bitte zuerst ausfuehren: apt-get install -y python3 make g++"
-  fi
 
   ensure_supported_node
 

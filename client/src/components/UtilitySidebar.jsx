@@ -372,13 +372,15 @@ const NotificationPanel = () => {
     );
 };
 
-const AdminToolsPanel = ({ currentUser }) => {
+export const AdminToolsPanel = ({ currentUser }) => {
     const [stats, setStats] = React.useState(null);
     const [logs, setLogs] = React.useState([]);
     const [logSearch, setLogSearch] = React.useState('');
     const [logEventFilter, setLogEventFilter] = React.useState('all');
     const [smtpStatus, setSmtpStatus] = React.useState(null);
     const [digestStatus, setDigestStatus] = React.useState(null);
+    const [digestSending, setDigestSending] = React.useState(false);
+    const digestSendingRef = React.useRef(false);
     const [monitorStatus, setMonitorStatus] = React.useState(null);
     const [diagnosticsExporting, setDiagnosticsExporting] = React.useState(false);
     const [browseResource, setBrowseResource] = React.useState('users');
@@ -499,6 +501,26 @@ const AdminToolsPanel = ({ currentUser }) => {
         ].join(' ').toLowerCase();
         return haystack.includes(logSearch.trim().toLowerCase());
     });
+
+    const sendDigest = async () => {
+        if (digestSendingRef.current) return;
+        if (!window.confirm('Betreuungs-Mails jetzt an alle berechtigten Kalender-Mitglieder senden? Ihre Benachrichtigungseinstellungen werden beachtet.')) return;
+        digestSendingRef.current = true;
+        setDigestSending(true);
+        try {
+            const response = await authFetch('/api/admin/digest/run', { method: 'POST' });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Digest-Versand fehlgeschlagen');
+            toast.success(`${data.sentCount || 0} Betreuungs-Mails versendet.`);
+            await loadAdminData();
+        } catch (error) {
+            toast.error(error.message || 'Digest-Versand fehlgeschlagen');
+            await loadAdminData();
+        } finally {
+            digestSendingRef.current = false;
+            setDigestSending(false);
+        }
+    };
 
     const exportDiagnostics = async () => {
         setDiagnosticsExporting(true);
@@ -703,7 +725,10 @@ const AdminToolsPanel = ({ currentUser }) => {
                 )}
             </SidebarSection>
 
-            <SidebarSection title="Digest" subtitle="Letzter Lauf des monatlichen Digest-Timers.">
+            <SidebarSection title="Digest" subtitle="Monatliche Betreuungs-Mail – automatisch oder manuell.">
+                <button type="button" disabled={digestSending} onClick={sendDigest} className="mb-3 w-full rounded-xl bg-sky-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:cursor-wait disabled:opacity-50">
+                    {digestSending ? 'Mails werden versendet…' : 'Betreuungs-Mails jetzt senden'}
+                </button>
                 {!digestStatus ? (
                     <div className="rounded-xl border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
                         Noch kein Lauf.
@@ -717,6 +742,8 @@ const AdminToolsPanel = ({ currentUser }) => {
                         <div className="mt-2 grid gap-1">
                             <div>Start: <strong>{formatGermanDateTime(digestStatus.startedAt)}</strong></div>
                             <div>Ende: <strong>{formatGermanDateTime(digestStatus.finishedAt)}</strong></div>
+                            {digestStatus.meta?.trigger && <div>Auslöser: <strong>{digestStatus.meta.trigger === 'manual' ? 'Manuell' : 'Timer'}</strong></div>}
+                            {digestStatus.meta?.sentCount !== undefined && <div>Versendete Mails: <strong>{digestStatus.meta.sentCount}</strong></div>}
                             {digestStatus?.meta?.year && <div>Jahr: <strong>{digestStatus.meta.year}</strong></div>}
                             {Number.isFinite(Number(digestStatus?.meta?.calendars)) && <div>Kalender: <strong>{digestStatus.meta.calendars}</strong></div>}
                         </div>

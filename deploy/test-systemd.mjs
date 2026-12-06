@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-
-const require = createRequire('/opt/ferienplaner/server/package.json');
-const sqlite3 = require('sqlite3');
+const { default: sqlite3 } = await import('/opt/ferienplaner/server/lib/sqlite.js');
 const db = new sqlite3.Database('/var/lib/ferienplaner/database.sqlite');
 const query = (sql) => new Promise((resolve, reject) => db.all(sql, (error, rows) => error ? reject(error) : resolve(rows)));
 const origin = 'http://127.0.0.1:3000';

@@ -3,7 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import sqlite3 from 'sqlite3';
+import sqlite3 from './lib/sqlite.js';
 import Holidays from 'date-holidays';
 import axios from 'axios';
 import crypto from 'crypto';
@@ -3244,6 +3244,7 @@ export async function sendDigestForCalendar({ req, db, calendarId, periods, toda
   const smtp = await getEffectiveSmtpSettings();
   const calendarUrl = `${resolvePublicBaseUrl(req, smtp)}${calendarPath}`;
   const digest = renderDigest({ periods: summaries, calendarPath: calendarUrl });
+  let sentCount = 0;
 
   const members = await dbAll(
     db,
@@ -3279,17 +3280,32 @@ export async function sendDigestForCalendar({ req, db, calendarId, periods, toda
       footerActionUrl: `${calendarUrl}?tab=notifications`,
       footerActionText: 'E-Mail-Einstellungen',
     });
+    if (smtp) sentCount++;
   }
 
   return {
     unattendedCount,
+    sentCount,
     periods: summaries.map(({ year, start, end, attendedCount, unattendedDates }) => ({ year, start, end, attendedCount, unattendedCount: unattendedDates.length })),
   };
 }
 
+let digestRunning = false;
 app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) => {
+  if (digestRunning) return res.status(409).json({ error: 'Ein Digest-Versand läuft bereits. Bitte warten.' });
+  digestRunning = true;
   const db = openDb();
+  const manual = Number(req.auth.user.id) > 0;
+  let digestRunId;
   try {
+    if (manual) {
+      if (!await getEffectiveSmtpSettings()) return res.status(503).json({ error: 'Bitte zuerst den SMTP-Versand konfigurieren.' });
+      const recent = await dbAll(db, 'SELECT finishedAt, metaJson FROM digest_runs WHERE success = 1 AND finishedAt > ?', [new Date(Date.now() - 60000).toISOString()]);
+      if (recent.some((run) => { try { return JSON.parse(run.metaJson || '{}').trigger === 'manual'; } catch { return false; } })) {
+        res.setHeader('Retry-After', '60');
+        return res.status(429).json({ error: 'Die Mails wurden gerade manuell versendet. Bitte eine Minute warten.' });
+      }
+    }
     const startedAt = new Date().toISOString();
     pushAdminLog('admin.digest_run_started', `Digest-Lauf gestartet: ${formatGermanDateTime(startedAt)}`, { startedAt });
     const runRow = await dbRun(
@@ -3297,7 +3313,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
       'INSERT INTO digest_runs (startedAt, success) VALUES (?, 0)',
       [startedAt]
     );
-    const digestRunId = Number(runRow?.lastID);
+    digestRunId = Number(runRow?.lastID);
 
     const { year, today, periods } = getDigestPeriods();
 
@@ -3312,7 +3328,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
 
     const finishedAt = new Date().toISOString();
     try {
-      const metaJson = JSON.stringify({ year, calendars: results.length });
+      const metaJson = JSON.stringify({ year, calendars: results.length, sentCount: results.reduce((sum, result) => sum + result.sentCount, 0), trigger: manual ? 'manual' : 'timer' });
       if (Number.isInteger(digestRunId) && digestRunId > 0) {
         await dbRun(
           db,
@@ -3331,14 +3347,12 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
       calendars: results.length,
     });
 
-    return res.json({ success: true, year, range: { start: periods[0].start, end: periods[0].end }, periods, results });
+    return res.json({ success: true, sentCount: results.reduce((sum, result) => sum + result.sentCount, 0), year, range: { start: periods[0].start, end: periods[0].end }, periods, results });
   } catch (error) {
     const startedAt = new Date().toISOString();
     try {
       const finishedAt = new Date().toISOString();
       const safeError = String(error?.message || error || 'unknown error').slice(0, 2000);
-      const last = await dbGet(db, 'SELECT id FROM digest_runs ORDER BY id DESC LIMIT 1');
-      const digestRunId = Number(last?.id);
       if (Number.isInteger(digestRunId) && digestRunId > 0) {
         await dbRun(
           db,
@@ -3356,6 +3370,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
     }
     return res.status(500).json({ error: error.message });
   } finally {
+    digestRunning = false;
     db.close();
   }
 });
