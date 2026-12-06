@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+- Gemeinsame SMTP-Drossel: maximal 25 Empfänger je 10 Minuten, davon höchstens 20 für Digest-Mails; To/CC/BCC zählen mit und Verbrauch bleibt über Neustarts erhalten
+- Manueller Digest läuft mit Statusanzeige im Hintergrund; Timer wartet bei größeren Verteilern ohne Zeitlimit auf den gedrosselten Versand
+
 - Betreuungs-Mail zeigt zusätzlich die Kennzahlen des gesamten Folgejahres; deutlich hervorgehobene Zeiträume grenzen Ausblick und Gesamtjahr voneinander ab
 
 - Verwundbare tar/node-gyp-Installationskette durch das integrierte SQLite-Modul aus Node >= 22.13 ersetzt; bestehende Datenbankdateien bleiben unverändert nutzbar

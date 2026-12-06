@@ -877,9 +877,11 @@ test('manual digest requires SMTP, prevents duplicate runs and reports delivery 
   let entered = false;
   let deliveries = 0;
   let fail = false;
+  let backgroundGate = null;
   t.mock.method(nodemailer, 'createTransport', () => ({ sendMail: async () => {
     entered = true;
     await gate;
+    if (backgroundGate) await backgroundGate;
     if (fail) throw new Error('Simulated SMTP failure');
     deliveries++;
   } }));
@@ -907,6 +909,22 @@ test('manual digest requires SMTP, prevents duplicate runs and reports delivery 
     assert.equal((await request('/api/admin/digest/status', { headers })).data.status.success, false);
     fail = false;
     assert.equal((await request('/api/admin/digest/run', { method: 'POST', headers })).response.status, 200, 'failed runs release the sending lock');
+    await withDb((db) => db.run("UPDATE digest_runs SET finishedAt = '2000-01-01T00:00:00.000Z'"));
+    let resume;
+    backgroundGate = new Promise((resolve) => { resume = resolve; });
+    try {
+      const background = await request('/api/admin/digest/run', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ background: true }) });
+      assert.equal(background.response.status, 202);
+      assert.equal(background.data.running, true);
+      assert.equal((await request('/api/admin/digest/status', { headers })).data.status.running, true);
+      assert.equal((await request('/api/admin/digest/run', { method: 'POST', headers })).response.status, 409);
+    } finally { resume(); }
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const status = (await request('/api/admin/digest/status', { headers })).data.status;
+      if (status.finishedAt) { assert.equal(status.success, true); break; }
+      if (attempt === 199) assert.fail('background digest did not finish');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   } finally {
     release();
     if (pendingRun) await pendingRun;

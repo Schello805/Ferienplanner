@@ -106,6 +106,18 @@ bleiben wirksam. Parallele Laeufe werden verhindert, erfolgreiche manuelle Laeuf
 sind fuer eine Minute gegen Wiederholung gesperrt. Der monatliche Timer bleibt
 unveraendert. Status, Ausloeser und Mailanzahl werden angezeigt.
 
+SMTP-Drosselung: maximal 25 Empfaenger in einem rollenden Fenster von 10 Minuten
+(plus einer Sekunde Sicherheitspuffer), davon maximal 20 Digest-Empfaenger.
+To, CC und BCC werden mitgezaehlt. Alle App-Mails und Monitoring-Mails teilen
+sich das Budget pro SMTP-Host und Benutzer. Verbrauch wird vor jedem Versuch
+in SQLite reserviert; auch fehlgeschlagene Versuche zaehlen vorsichtshalber mit.
+Andere Programme, die dasselbe Postfach verwenden, sind nicht erfasst.
+Der manuelle Start antwortet sofort mit HTTP 202; der Admin-Status aktualisiert
+sich waehrend des Versands automatisch. Der Timer wartet ohne Start-Timeout.
+Wartende Nachrichten liegen im Arbeitsspeicher: Bei einem Server-Neustart wird
+der Lauf als unterbrochen markiert, nicht automatisch fortgesetzt. Ein manueller
+Neustart des Laufs kann bereits erreichte Empfaenger erneut benachrichtigen.
+
 In Produktion lauscht das Backend standardmaessig auf `127.0.0.1`. Laeuft der
 Reverse Proxy in einem anderen Container, vor dem Update in
 `/etc/ferienplaner/ferienplaner.env` `HOST=0.0.0.0` sowie

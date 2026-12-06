@@ -14,6 +14,12 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('manual digest button', () => {
+  it('displays background progress instead of reporting premature delivery', async () => {
+    authFetch.mockImplementation(async (path) => ({ ok: true, json: async () => path === '/api/admin/digest/run' ? { running: true } : path === '/api/admin/digest/status' ? { status: { running: true, success: false } } : {} }));
+    render(<AdminToolsPanel currentUser={{ id: 1, isAdmin: true }} />);
+    await screen.findByText('LÄUFT');
+    expect(screen.getByRole('button', { name: 'Mails werden versendet…' })).toBeDisabled();
+  });
   it('is hidden from normal users and makes no admin requests', () => {
     render(<AdminToolsPanel currentUser={{ id: 2, isAdmin: false }} />);
     expect(screen.queryByRole('button', { name: 'Betreuungs-Mails jetzt senden' })).not.toBeInTheDocument();
@@ -28,7 +34,7 @@ describe('manual digest button', () => {
     expect(authFetch.mock.calls.some(([path]) => path === '/api/admin/digest/run')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Betreuungs-Mails jetzt senden' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('3 Betreuungs-Mails versendet.'));
-    expect(authFetch).toHaveBeenCalledWith('/api/admin/digest/run', { method: 'POST' });
+    expect(authFetch).toHaveBeenCalledWith('/api/admin/digest/run', expect.objectContaining({ method: 'POST', body: JSON.stringify({ background: true }) }));
   });
 
   it('prevents double clicks and shows server errors', async () => {

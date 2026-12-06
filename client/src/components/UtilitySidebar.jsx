@@ -437,6 +437,12 @@ export const AdminToolsPanel = ({ currentUser }) => {
         }
     }, [currentUser]);
 
+    React.useEffect(() => {
+        if (!digestStatus?.running) return;
+        const timer = window.setInterval(loadAdminData, 10000);
+        return () => window.clearInterval(timer);
+    }, [digestStatus?.running, loadAdminData]);
+
     const loadSmtpSettings = React.useCallback(async () => {
         if (!isUserAdmin(currentUser)) return;
         try {
@@ -508,10 +514,10 @@ export const AdminToolsPanel = ({ currentUser }) => {
         digestSendingRef.current = true;
         setDigestSending(true);
         try {
-            const response = await authFetch('/api/admin/digest/run', { method: 'POST' });
+            const response = await authFetch('/api/admin/digest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ background: true }) });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || 'Digest-Versand fehlgeschlagen');
-            toast.success(`${data.sentCount || 0} Betreuungs-Mails versendet.`);
+            toast.success(data.running ? 'Versand gestartet. Die Mails werden gedrosselt im Hintergrund versendet.' : `${data.sentCount || 0} Betreuungs-Mails versendet.`);
             await loadAdminData();
         } catch (error) {
             toast.error(error.message || 'Digest-Versand fehlgeschlagen');
@@ -726,18 +732,19 @@ export const AdminToolsPanel = ({ currentUser }) => {
             </SidebarSection>
 
             <SidebarSection title="Digest" subtitle="Monatliche Betreuungs-Mail – automatisch oder manuell.">
-                <button type="button" disabled={digestSending} onClick={sendDigest} className="mb-3 w-full rounded-xl bg-sky-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:cursor-wait disabled:opacity-50">
-                    {digestSending ? 'Mails werden versendet…' : 'Betreuungs-Mails jetzt senden'}
+                <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Maximal 20 Digest-Empfänger je 10 Minuten. Größere Verteiler dauern entsprechend länger.</p>
+                <button type="button" disabled={digestSending || digestStatus?.running} onClick={sendDigest} className="mb-3 w-full rounded-xl bg-sky-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:cursor-wait disabled:opacity-50">
+                    {digestSending || digestStatus?.running ? 'Mails werden versendet…' : 'Betreuungs-Mails jetzt senden'}
                 </button>
                 {!digestStatus ? (
                     <div className="rounded-xl border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
                         Noch kein Lauf.
                     </div>
                 ) : (
-                    <div className={`rounded-xl border px-3 py-3 text-xs ${digestStatus.success ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-100' : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100'}`}>
+                    <div className={`rounded-xl border px-3 py-3 text-xs ${digestStatus.running ? 'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100' : digestStatus.success ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-100' : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100'}`}>
                         <div className="flex items-center justify-between gap-3">
                             <div className="font-semibold">Status</div>
-                            <div className="text-sm font-bold">{digestStatus.success ? 'OK' : 'FEHLER'}</div>
+                            <div className="text-sm font-bold">{digestStatus.running ? 'LÄUFT' : digestStatus.success ? 'OK' : 'FEHLER'}</div>
                         </div>
                         <div className="mt-2 grid gap-1">
                             <div>Start: <strong>{formatGermanDateTime(digestStatus.startedAt)}</strong></div>

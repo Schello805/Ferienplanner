@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import sqlite3 from './lib/sqlite.js';
+import { limitedSend } from './lib/mail-limit.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const DB_PATH = process.env.DB_PATH || path.join(path.dirname(__filename), 'data', 'database.sqlite');
@@ -176,7 +177,7 @@ export function buildIssues({ health, disk, metrics, digest, calendarCount, inst
     issues.push({ key: 'error-rate', title: 'Erhöhte API-Fehlerquote', detail: `${serverErrorCount} von ${requestCount} Anfragen (${errorRate.toFixed(1)} %) endeten mit HTTP 5xx` });
   }
 
-  if (digest && !digest.success) {
+  if (digest && !digest.success && (digest.finishedAt || digest.error)) {
     issues.push({ key: 'digest-failed', title: 'Letzter Digest-Lauf fehlgeschlagen', detail: digest.error || (digest.startedAt ? `Gestartet: ${formatGermanDateTime(digest.startedAt)}` : 'Unbekannter Fehler') });
   } else if (calendarCount > 0 && installationAgeDays >= DIGEST_MAX_AGE_DAYS) {
     const lastDigestAgeDays = digest?.startedAt ? (Date.now() - new Date(digest.startedAt).getTime()) / 86_400_000 : Infinity;
@@ -208,7 +209,7 @@ async function sendStatusEmail(db, { recovered, issues, result }) {
     ? 'Die zuvor gemeldeten Betriebsprobleme sind nicht mehr aktiv.'
     : issues.map((issue) => `- ${issue.title}: ${issue.detail}`).join('\n');
   const text = `${issueText}\n\nHealthcheck: ${result.health.ok ? 'OK' : 'FEHLER'}\nSpeicher: ${result.disk.usedPercent} % belegt (${formatBytes(result.disk.freeBytes)} frei)\nAPI 5xx (24 h): ${result.metrics.serverErrorCount || 0} von ${result.metrics.requestCount || 0}\nGeprüft: ${formatGermanDateTime(result.checkedAt)}`;
-  await transport.sendMail({
+  await limitedSend(smtp, transport, {
     from: smtp.fromAddress,
     to: ALERT_EMAIL,
     subject,
@@ -227,7 +228,7 @@ export async function runMaintenance() {
     const health = await checkHealth();
     const disk = checkDisk();
     const metrics = await dbGet(db, 'SELECT COALESCE(SUM(requestCount), 0) AS requestCount, COALESCE(SUM(serverErrorCount), 0) AS serverErrorCount FROM runtime_metrics WHERE bucket >= ?', [cutoffIso(1)]);
-    const digest = await dbGet(db, 'SELECT startedAt, success, error FROM digest_runs ORDER BY id DESC LIMIT 1');
+    const digest = await dbGet(db, 'SELECT startedAt, finishedAt, success, error FROM digest_runs ORDER BY id DESC LIMIT 1');
     const calendarCountRow = await dbGet(db, 'SELECT COUNT(*) AS count, MIN(createdAt) AS oldestAt FROM calendars');
     const oldestAt = calendarCountRow?.oldestAt ? new Date(calendarCountRow.oldestAt).getTime() : Date.now();
     const installationAgeDays = Math.max(0, (Date.now() - oldestAt) / 86_400_000);

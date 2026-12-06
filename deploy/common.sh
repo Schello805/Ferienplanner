@@ -243,6 +243,7 @@ After=network.target
 
 [Service]
 Type=oneshot
+TimeoutStartSec=infinity
 EnvironmentFile=/etc/ferienplaner/ferienplaner.env
 ExecStart=/usr/bin/curl --silent --show-error --fail -X POST \
   -H "Authorization: Bearer ${DIGEST_ADMIN_TOKEN}" \
@@ -287,6 +288,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=ferienplaner
+TimeoutStartSec=infinity
 Group=ferienplaner
 WorkingDirectory=/opt/ferienplaner/server
 EnvironmentFile=${ENV_FILE}

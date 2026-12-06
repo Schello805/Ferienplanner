@@ -21,6 +21,7 @@ import {
 } from './lib/http.js';
 import { getBearerToken, getRequestedCalendarSlug } from './lib/auth-context.js';
 import { getDigestPeriods, renderDigest } from './lib/digest.js';
+import { limitedSend } from './lib/mail-limit.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1153,6 +1154,7 @@ async function initializeDatabase() {
         metaJson TEXT
       )`
     );
+    await dbRun(db, "UPDATE digest_runs SET finishedAt = ?, error = 'Versand durch Server-Neustart unterbrochen. Bitte Status prüfen und bei Bedarf neu starten.' WHERE success = 0 AND finishedAt IS NULL", [new Date().toISOString()]);
 
     await dbRun(
       db,
@@ -1539,7 +1541,7 @@ function formatMultilineHtml(value) {
   return escapeHtml(value).replace(/\r?\n/g, '<br />');
 }
 
-async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previewText, headline, subline, bodyHtml, bodyText = '', ctaUrl, ctaText, footerReason, footerActionUrl = '', footerActionText = '' }) {
+async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previewText, headline, subline, bodyHtml, bodyText = '', ctaUrl, ctaText, footerReason, footerActionUrl = '', footerActionText = '', digest = false }) {
   const smtp = await getEffectiveSmtpSettings();
   const baseUrl = resolvePublicBaseUrl(req, smtp);
   const safeBaseUrl = String(baseUrl).replace(/\/$/, '');
@@ -1673,7 +1675,7 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
   };
 
   try {
-    await transport.sendMail(payload);
+    await limitedSend(smtp, transport, payload, digest);
   } catch (error) {
     if (!replyTo) {
       throw error;
@@ -1682,7 +1684,7 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
     process.stderr.write(`Mailversand mit Reply-To fehlgeschlagen, erneuter Versuch ohne Reply-To: ${error.message}\n`);
     const fallbackPayload = { ...payload };
     delete fallbackPayload.replyTo;
-    await transport.sendMail(fallbackPayload);
+    await limitedSend(smtp, transport, fallbackPayload, digest);
   }
 }
 
@@ -1821,7 +1823,7 @@ async function sendVerificationEmail({ req, to, token }) {
   </body>
 </html>`;
 
-  await transport.sendMail({
+  await limitedSend(smtp, transport, {
     from: smtp.fromAddress,
     to,
     subject: 'Mein Ferienplaner: E-Mail bestätigen',
@@ -1847,7 +1849,7 @@ async function sendSmtpTestMail({ host, port, secure, user, pass, from, to, base
     auth: { user, pass },
   });
 
-  await transport.sendMail({
+  await limitedSend({ host, user }, transport, {
     from,
     to,
     subject: 'Ferienplaner: SMTP Test',
@@ -3276,6 +3278,7 @@ export async function sendDigestForCalendar({ req, db, calendarId, periods, toda
       req,
       to: email,
       subject: `Mein Ferienplaner: Betreuung ${summaries.map((summary) => summary.year).join(' / ')}`,
+      digest: true,
       previewText: unattendedCount ? `${unattendedCount} Tage noch offen · ${calendarName}` : `Alles betreut · ${calendarName}`,
       headline: 'Betreuungs-Übersicht',
       subline: calendarName,
@@ -3319,6 +3322,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
       [startedAt]
     );
     digestRunId = Number(runRow?.lastID);
+    if (req.body?.background === true) res.status(202).json({ success: true, running: true });
 
     const { year, today, periods } = getDigestPeriods();
 
@@ -3352,7 +3356,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
       calendars: results.length,
     });
 
-    return res.json({ success: true, sentCount: results.reduce((sum, result) => sum + result.sentCount, 0), year, range: { start: periods[0].start, end: periods[0].end }, periods, results });
+    if (!res.headersSent) return res.json({ success: true, sentCount: results.reduce((sum, result) => sum + result.sentCount, 0), year, range: { start: periods[0].start, end: periods[0].end }, periods, results });
   } catch (error) {
     const startedAt = new Date().toISOString();
     try {
@@ -3373,7 +3377,7 @@ app.post('/api/admin/digest/run', requireAdminOrDigestToken, async (req, res) =>
     } catch {
       // ignore
     }
-    return res.status(500).json({ error: error.message });
+    if (!res.headersSent) return res.status(500).json({ error: error.message });
   } finally {
     digestRunning = false;
     db.close();
@@ -3402,6 +3406,7 @@ app.get('/api/admin/digest/status', requireAuth, requireAdmin, async (req, res) 
         startedAt: row.startedAt || null,
         finishedAt: row.finishedAt || null,
         success: Boolean(row.success),
+        running: digestRunning && !row.finishedAt,
         error: row.error || null,
         meta,
       },
