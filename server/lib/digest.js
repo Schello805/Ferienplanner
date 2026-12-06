@@ -45,18 +45,24 @@ export function renderDigest({ periods, calendarPath }) {
     const range = `${germanDate(period.start)}–${germanDate(period.end)}`;
     const status = period.unattendedDates.length ? `${period.unattendedDates.length} noch offen` : 'Alles betreut';
     texts.push(`${period.label} ${period.year} (${range})\n${period.attendedCount} betreut · ${status}\n${dates.join('\n')}${remaining ? `\nWeitere ${remaining} offene Tage` : ''}\nKalender ${period.year}: ${url}`);
+    if (period.fullYear) texts.push(`Gesamtjahr ${period.year} (01.01.${period.year}–31.12.${period.year})\n${period.fullYear.attendedCount} betreut · ${period.fullYear.unattendedCount} noch offen`);
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc">
       <tr><td style="padding:14px 14px 10px">
         <div style="font-size:11px;color:#64748b">${period.label}</div>
         <div style="font-size:22px;font-weight:800;line-height:1.2;color:#0f172a">${period.year}</div>
-        <div style="font-size:11px;color:#64748b;margin-top:3px">${range}</div>
+        <div style="font-size:15px;font-weight:700;color:#0c4a6e;background:#e0f2fe;padding:7px 8px;border-radius:6px;margin-top:7px">${range}</div>
       </td></tr>
       <tr><td style="padding:0 14px 12px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           <td width="50%" style="color:#047857;font-size:14px"><strong style="font-size:22px">${period.attendedCount}</strong><br />betreut</td>
           <td width="50%" style="color:${period.unattendedDates.length ? '#b91c1c' : '#047857'};font-size:14px">${period.unattendedDates.length ? `<strong style="font-size:22px">${period.unattendedDates.length}</strong><br />noch offen` : '<strong>Alles betreut</strong>'}</td>
         </tr></table>
-        ${dates.length ? `<div style="margin-top:10px;font-size:12px;line-height:1.6;color:#334155">${dates.join('<br />')}${remaining ? `<br /><a href="${escapeHtml(url)}" style="color:#0284c7">Weitere ${remaining} offene Tage</a>` : ''}</div>` : ''}
+        ${period.fullYear ? `<div style="margin-top:12px;padding:10px 0;border-top:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1">
+          <div style="font-size:13px;font-weight:700;color:#0f172a">Gesamtjahr ${period.year}</div>
+          <div style="font-size:13px;font-weight:600;color:#334155;margin:3px 0 6px">01.01.${period.year}–31.12.${period.year}</div>
+          <div style="font-size:14px"><span style="color:#047857"><strong>${period.fullYear.attendedCount}</strong> betreut</span> · <span style="color:${period.fullYear.unattendedCount ? '#b91c1c' : '#047857'}"><strong>${period.fullYear.unattendedCount}</strong> noch offen</span></div>
+        </div>` : ''}
+        ${dates.length ? `<div style="margin-top:10px;font-size:12px;line-height:1.6;color:#334155"><strong>Offene Tage bis ${germanDate(period.end)}</strong><br />${dates.join('<br />')}${remaining ? `<br /><a href="${escapeHtml(url)}" style="color:#0284c7">Weitere ${remaining} offene Tage</a>` : ''}</div>` : ''}
         <a href="${escapeHtml(url)}" style="display:inline-block;margin-top:10px;padding:8px 0;font-size:12px;font-weight:700;color:#0284c7">Kalender ${period.year} öffnen &#8594;</a>
       </td></tr></table>`;
   }).join('');

@@ -3235,7 +3235,12 @@ export async function sendDigestForCalendar({ req, db, calendarId, periods, toda
   const summaries = [];
   for (const period of periods) {
     const summary = await computeCareSummary({ db, calendarId, startDate: parseLocalDateInput(period.start), endDate: parseLocalDateInput(period.end) });
-    summaries.push({ ...period, attendedCount: summary.attendedCount, unattendedDates: summary.unattendedDates.filter((date) => date >= today) });
+    let fullYear;
+    if (period.year > Number(today.slice(0, 4))) {
+      const annual = await computeCareSummary({ db, calendarId, startDate: parseLocalDateInput(`${period.year}-01-01`), endDate: parseLocalDateInput(`${period.year}-12-31`) });
+      fullYear = { attendedCount: annual.attendedCount, unattendedCount: annual.unattendedDates.length };
+    }
+    summaries.push({ ...period, attendedCount: summary.attendedCount, unattendedDates: summary.unattendedDates.filter((date) => date >= today), fullYear });
   }
   const unattendedCount = summaries.reduce((sum, summary) => sum + summary.unattendedDates.length, 0);
   const calendarRow = await dbGet(db, 'SELECT name, slug FROM calendars WHERE id = ? LIMIT 1', [calendarId]);

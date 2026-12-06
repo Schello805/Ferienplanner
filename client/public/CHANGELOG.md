@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- Betreuungs-Mail zeigt zusätzlich die Kennzahlen des gesamten Folgejahres; deutlich hervorgehobene Zeiträume grenzen Ausblick und Gesamtjahr voneinander ab
+
 - Verwundbare tar/node-gyp-Installationskette durch das integrierte SQLite-Modul aus Node >= 22.13 ersetzt; bestehende Datenbankdateien bleiben unverändert nutzbar
 - React Router und cross-spawn auf korrigierte Versionen aktualisiert
 - Admin-Button zum manuellen Versand der Betreuungs-Mail ergänzt, mit Bestätigung, Schutz vor Doppelversand und Anzeige der Mailanzahl

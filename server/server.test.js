@@ -773,6 +773,8 @@ test('compact digest separates years, filters past gaps, and applies preferences
       assert.match(mail.html, /https:\/\/calendar.test\/k\/digest-family\?tab=notifications/);
       assert.match(mail.text, /2 betreut · 2 noch offen/);
       assert.match(mail.text, /1 betreut · 1 noch offen/);
+      assert.match(mail.text, /Gesamtjahr 2027/);
+      assert.match(mail.text, /1 betreut · 2 noch offen/);
       await db.run('UPDATE notification_settings SET digestThresholdDays = 3 WHERE userId = ?', [users[1]]);
       mails.length = 0;
       await sendDigestForCalendar({ db: db.raw, calendarId, periods, today });

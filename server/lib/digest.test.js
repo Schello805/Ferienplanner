@@ -36,6 +36,7 @@ test('digest groups consecutive dates without bridging weekends or duplicating d
 test('compact digest limits date groups and preserves statistics and links in plain text', () => {
   const periods = getDigestPeriods(new Date('2026-12-05T12:00:00Z')).periods.map((period) => ({ ...period, attendedCount: 12, unattendedDates: [] }));
   periods[1].unattendedDates = ['2027-01-04', '2027-01-05', '2027-01-08', '2027-01-11', '2027-01-15', '2027-01-18'];
+  periods[1].fullYear = { attendedCount: 40, unattendedCount: 20 };
   const digest = renderDigest({ periods, calendarPath: 'https://calendar.test/k/family' });
   assert.match(digest.html, /Alles betreut/);
   assert.match(digest.html, /04.–05.01.2027/);
@@ -47,4 +48,7 @@ test('compact digest limits date groups and preserves statistics and links in pl
   }
   assert.match(digest.text, /6 noch offen/);
   assert.match(digest.text, /12 betreut/);
+  assert.match(digest.text, /Gesamtjahr 2027 \(01.01.2027–31.12.2027\)/);
+  assert.match(digest.text, /40 betreut · 20 noch offen/);
+  assert.match(digest.html, /Gesamtjahr 2027/);
 });
