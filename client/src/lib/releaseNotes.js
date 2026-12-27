@@ -1,6 +1,6 @@
 export const RELEASE_NOTES = {
-  release: '1.3.3',
-  date: '07.11.2026',
+  release: '1.3.4',
+  date: '27.12.2026',
 };
 
 export const getReleaseNotesStorageKey = (release = RELEASE_NOTES.release) =>

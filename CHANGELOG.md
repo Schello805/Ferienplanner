@@ -1,7 +1,8 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.3.4 – 27.12.2026
 
+- Sicherheit gehärtet: `localhost`-Origins in Produktion aus CORS entfernt, HTML-Escaping in ausgehenden E-Mails vervollständigt, Eingabegrenzen für Urlaubszeiträume/Feiertagsjahre sowie zusätzliche Rate-Limits ergänzt, Account-Löschung vollständig bereinigt und bekannte Abhängigkeitslücken (`axios`, `vite`, `parse5`, `semver`) behoben
 - Gemeinsame SMTP-Drossel: maximal 25 Empfänger je 10 Minuten, davon höchstens 20 für Digest-Mails; To/CC/BCC zählen mit und Verbrauch bleibt über Neustarts erhalten
 - Manueller Digest läuft mit Statusanzeige im Hintergrund; Timer wartet bei größeren Verteilern ohne Zeitlimit auf den gedrosselten Versand
 
