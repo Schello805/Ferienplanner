@@ -145,7 +145,11 @@ if (!validatedPublicBaseUrl && process.env.NODE_ENV !== 'test') {
   process.stderr.write('[ferienplaner] Warning: PUBLIC_BASE_URL is not set. This is only safe for local development.\n');
 }
 
-const allowedOrigins = buildAllowedOrigins({ port: PORT, publicBaseUrl: validatedPublicBaseUrl });
+const allowedOrigins = buildAllowedOrigins({
+  port: PORT,
+  publicBaseUrl: validatedPublicBaseUrl,
+  nodeEnv: process.env.NODE_ENV,
+});
 const corsOptions = createCorsOptions(allowedOrigins);
 
 export const app = express();
@@ -162,13 +166,29 @@ app.use('/api', (req, res, next) => {
     : req.path === '/auth/forgot-password' ? 'recovery'
     : req.path === '/auth/reset-password' ? 'reset'
     : req.path === '/auth/register' ? 'register'
+    : req.path === '/auth/change-email' && req.method === 'POST' ? 'change_email'
+    : req.path === '/auth/change-password' && req.method === 'POST' ? 'change_password'
+    : req.path === '/auth/delete-account' && req.method === 'POST' ? 'delete_account'
+    : req.path === '/invitations/send-email' && req.method === 'POST' ? 'invite_email'
+    : req.path === '/admin/digest/run' && req.method === 'POST' ? 'digest_run'
     : req.path.startsWith('/auth/') && req.method === 'POST' ? 'auth' : null;
   if (category) {
     const key = `${category}:${getClientIp(req)}`;
     const budget = requestBudgets.get(key) || { count: 0, until: now + 15 * 60 * 1000 };
     budget.count += 1;
     requestBudgets.set(key, budget);
-    if (budget.count > ({ feedback: 5, recovery: 5, reset: 10, register: 10, auth: 100 }[category])) {
+    if (budget.count > ({
+      feedback: 5,
+      recovery: 5,
+      reset: 10,
+      register: 10,
+      change_email: 5,
+      change_password: 10,
+      delete_account: 5,
+      invite_email: 15,
+      digest_run: 20,
+      auth: 100,
+    }[category])) {
       res.setHeader('Retry-After', String(Math.ceil((budget.until - now) / 1000)));
       return res.status(429).json({ error: 'Zu viele Anfragen. Bitte später erneut versuchen.' });
     }
@@ -606,8 +626,8 @@ app.delete('/api/calendar/members/:userId', requireAuth, requireCalendarRole('ow
         previewText: 'Dein Zugriff auf einen Kalender wurde entfernt.',
         headline: 'Zugriff entzogen',
         subline: 'Kalenderfreigabe',
-        bodyHtml: `Dein Zugriff auf den Kalender <strong>${String(calendarRow?.name || 'Kalender')}</strong> wurde entfernt.`
-          + (targetUsername ? `<div style="height:10px"></div><div>Benutzer: <strong>${String(targetUsername).replace(/</g, '&lt;')}</strong></div>` : ''),
+        bodyHtml: `Dein Zugriff auf den Kalender <strong>${escapeHtml(calendarRow?.name || 'Kalender')}</strong> wurde entfernt.`
+          + (targetUsername ? `<div style="height:10px"></div><div>Benutzer: <strong>${escapeHtml(targetUsername)}</strong></div>` : ''),
         ctaUrl: `${getPublicBaseUrl(req, PORT)}/hilfe`,
         ctaText: 'Hilfe öffnen',
         footerReason: 'Du erhältst diese E-Mail, weil du Benachrichtigungen zu Kalenderfreigaben aktiviert hast.',
@@ -710,6 +730,9 @@ async function checkPasswordNotPwned(password) {
       }
     }
 
+    if (hibpCache.size >= 500) {
+      hibpCache.delete(hibpCache.keys().next().value);
+    }
     hibpCache.set(prefix, { fetchedAt: Date.now(), suffixes });
     if (suffixes.has(suffix)) {
       return 'Dieses Passwort taucht in bekannten Datenleaks auf. Bitte wähle ein anderes Passwort.';
@@ -945,9 +968,15 @@ async function initializeDatabase() {
       )`
     );
 
-    const firstAdmin = await dbGet(db, 'SELECT id FROM users ORDER BY id ASC LIMIT 1');
-    if (firstAdmin?.id) {
-      await dbRun(db, 'UPDATE users SET isAdmin = CASE WHEN id = ? THEN 1 ELSE 0 END', [firstAdmin.id]);
+    const existingAdmin = await dbGet(db, 'SELECT id FROM users WHERE isAdmin = 1 LIMIT 1');
+    if (!existingAdmin) {
+      const userCountRow = await dbGet(db, 'SELECT COUNT(*) AS count FROM users');
+      if (Number(userCountRow?.count || 0) === 1) {
+        const firstUser = await dbGet(db, 'SELECT id FROM users ORDER BY id ASC LIMIT 1');
+        if (firstUser?.id) {
+          await dbRun(db, 'UPDATE users SET isAdmin = 1 WHERE id = ?', [firstUser.id]);
+        }
+      }
     }
 
     const userColumns = await dbAll(db, 'PRAGMA table_info(users)');
@@ -1599,7 +1628,7 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
     <title>${appName}</title>
   </head>
   <body style="margin:0;padding:0;background:#f1f5f9;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${String(previewText || '').replace(/</g, '&lt;')}</div>
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeHtml(previewText || '')}</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px">
       <tr>
         <td align="center">
@@ -1625,7 +1654,7 @@ async function sendBrandedEmail({ req, to, cc = '', replyTo = '', subject, previ
                 <table role="presentation" cellpadding="0" cellspacing="0">
                   <tr>
                     <td align="center" bgcolor="#38bdf8" style="border-radius:12px">
-                      <a href="${resolvedCtaUrl}" style="display:inline-block;padding:12px 16px;font-weight:800;font-size:14px;color:#0b1220;text-decoration:none">${String(ctaText || 'Öffnen')}</a>
+                      <a href="${escapeHtml(resolvedCtaUrl)}" style="display:inline-block;padding:12px 16px;font-weight:800;font-size:14px;color:#0b1220;text-decoration:none">${escapeHtml(ctaText || 'Öffnen')}</a>
                     </td>
                   </tr>
                 </table>` : ''}
@@ -1928,8 +1957,8 @@ async function maybeNotifyAdminAboutNewCalendar({ userId, calendarId }) {
       bodyHtml: `
         <p>Es wurde ein neuer Kalender erstellt.</p>
         <ul style="margin:12px 0 0 18px;padding:0">
-          <li><strong>Benutzer:</strong> ${String(userRow?.username || '—')}</li>
-          <li><strong>E-Mail:</strong> ${safeEmail || '—'}</li>
+          <li><strong>Benutzer:</strong> ${escapeHtml(userRow?.username || '—')}</li>
+          <li><strong>E-Mail:</strong> ${escapeHtml(safeEmail || '—')}</li>
           <li><strong>Kalendername:</strong> ${escapeHtml(calendarLabel)}</li>
           ${calendarSlugLabel ? `<li><strong>Kalender-Linkname:</strong> ${escapeHtml(calendarSlugLabel)}</li>` : ''}
           <li><strong>Kalender-ID:</strong> ${String(calendarId)}</li>
@@ -2596,11 +2625,14 @@ app.post('/api/auth/delete-account', requireAuth, async (req, res) => {
         await dbRun(db, `DELETE FROM vacations WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
         await dbRun(db, `DELETE FROM child_free_days WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
         await dbRun(db, `DELETE FROM children WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
+        await dbRun(db, `DELETE FROM calendar_recurring_rules WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
         await dbRun(db, `DELETE FROM calendar_invitations WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
         await dbRun(db, `DELETE FROM calendar_memberships WHERE calendarId IN (${placeholders})`, ownedCalendarIds);
         await dbRun(db, `DELETE FROM calendars WHERE id IN (${placeholders})`, ownedCalendarIds);
       }
 
+      await dbRun(db, 'DELETE FROM calendar_memberships WHERE userId = ?', [userId]);
+      await dbRun(db, 'DELETE FROM notification_settings WHERE userId = ?', [userId]);
       await dbRun(db, 'DELETE FROM sessions WHERE userId = ?', [userId]);
       await dbRun(db, 'DELETE FROM password_resets WHERE userId = ?', [userId]);
       await dbRun(db, 'DELETE FROM email_verifications WHERE userId = ?', [userId]);
@@ -2612,6 +2644,7 @@ app.post('/api/auth/delete-account', requireAuth, async (req, res) => {
       throw error;
     }
 
+    clearSessionCookies(req, res);
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: error.message });
@@ -4101,9 +4134,9 @@ app.post('/api/invitations/send-email', requireCalendarRole('owner'), async (req
     }
 
     const roleLabel = getGermanRoleLabel(normalizedRole);
-    const inviterName = String(ownerRow?.username || '').replace(/</g, '&lt;');
+    const inviterName = escapeHtml(ownerRow?.username || '');
     const inviterEmail = normalizeEmail(ownerRow?.email || '');
-    const inviterLabel = inviterEmail ? `${inviterName} &lt;${String(inviterEmail).replace(/</g, '&lt;')}&gt;` : inviterName;
+    const inviterLabel = inviterEmail ? `${inviterName} &lt;${escapeHtml(inviterEmail)}&gt;` : inviterName;
     const ownerCc = inviterEmail && inviterEmail !== to ? inviterEmail : '';
     const validUntilLabel = expiresAt ? formatGermanDate(expiresAt) : 'unbegrenzt';
 
@@ -4115,13 +4148,13 @@ app.post('/api/invitations/send-email', requireCalendarRole('owner'), async (req
       previewText: 'Du wurdest zu einem Kalender eingeladen.',
       headline: 'Einladung zum Kalender',
       subline: 'Kalender teilen',
-      bodyHtml: `Du wurdest zu dem Kalender <strong>${String(calendarRow?.name || 'Kalender')}</strong> eingeladen.`
+      bodyHtml: `Du wurdest zu dem Kalender <strong>${escapeHtml(calendarRow?.name || 'Kalender')}</strong> eingeladen.`
         + `<div style="height:10px"></div>`
-        + `<div>Kalender-Link: <a href="${calendarUrl}" style="color:#93c5fd;text-decoration:underline">${calendarUrl}</a></div>`
+        + `<div>Kalender-Link: <a href="${escapeHtml(calendarUrl)}" style="color:#93c5fd;text-decoration:underline">${escapeHtml(calendarUrl)}</a></div>`
         + `<div style="height:10px"></div>`
-        + `<div>Rolle: <strong>${roleLabel}</strong></div>`
+        + `<div>Rolle: <strong>${escapeHtml(roleLabel)}</strong></div>`
         + (inviterLabel ? `<div>Einladung von: <strong>${inviterLabel}</strong></div>` : '')
-        + `<div>Gültig bis: <strong>${validUntilLabel}</strong></div>`,
+        + `<div>Gültig bis: <strong>${escapeHtml(validUntilLabel)}</strong></div>`,
       ctaUrl: inviteUrl,
       ctaText: 'Einladung annehmen',
       footerReason: 'Du erhältst diese E-Mail, weil dich jemand zu einem Kalender in Mein Ferienplaner eingeladen hat.',
@@ -4222,9 +4255,9 @@ app.post('/api/invitations/accept', async (req, res) => {
           previewText: 'Du hast Zugriff auf einen Kalender erhalten.',
           headline: 'Zugriff erhalten',
           subline: 'Kalenderfreigabe',
-          bodyHtml: `Du hast Zugriff auf den Kalender <strong>${String(calendarRow?.name || 'Kalender')}</strong> erhalten.`
+          bodyHtml: `Du hast Zugriff auf den Kalender <strong>${escapeHtml(calendarRow?.name || 'Kalender')}</strong> erhalten.`
             + `<div style="height:10px"></div>`
-            + `<div>Rolle: <strong>${membershipRole === 'editor' ? 'Editor' : membershipRole}</strong></div>`,
+            + `<div>Rolle: <strong>${escapeHtml(membershipRole === 'editor' ? 'Editor' : membershipRole)}</strong></div>`,
           ctaUrl: `${getPublicBaseUrl(req, PORT)}/app`,
           ctaText: 'Kalender öffnen',
           footerReason: 'Du erhältst diese E-Mail, weil du Benachrichtigungen zu Kalenderfreigaben aktiviert hast.',
@@ -4353,18 +4386,27 @@ app.get('/api/vacations', (req, res) => {
   });
 });
 
+const VALID_VACATION_USER_IDS = new Set(['p1', 'p2', 'both', 'care']);
+const MAX_VACATION_RANGE_DAYS = 731;
+
 // POST /api/vacations (Single day toggle/set)
 app.post('/api/vacations', requireCalendarRole('editor'), (req, res) => {
   const calendarId = req.auth?.calendar?.id;
   const { date, userId } = req.body;
-  if (!date) return res.status(400).json({ error: 'Date required' });
+  const parsedDate = parseDateOnly(date);
+  if (!parsedDate) return res.status(400).json({ error: 'Valid date required' });
+  const normalizedDate = normalizeDateOnly(parsedDate);
+
+  if (userId !== null && !VALID_VACATION_USER_IDS.has(userId)) {
+    return res.status(400).json({ error: 'Invalid userId' });
+  }
 
   const db = openDb();
   const now = new Date().toISOString();
 
   if (userId === null) {
     // Delete
-    db.run('DELETE FROM vacation_entries WHERE date = ? AND calendarId = ?', [date, calendarId], (err) => {
+    db.run('DELETE FROM vacation_entries WHERE date = ? AND calendarId = ?', [normalizedDate, calendarId], (err) => {
       db.close();
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true });
@@ -4374,7 +4416,7 @@ app.post('/api/vacations', requireCalendarRole('editor'), (req, res) => {
     db.run(
       `INSERT INTO vacation_entries (date, userId, createdAt, updatedAt, calendarId) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(calendarId, date) DO UPDATE SET userId = excluded.userId, updatedAt = excluded.updatedAt`,
-      [date, userId, now, now, calendarId],
+      [normalizedDate, userId, now, now, calendarId],
       (err) => {
         db.close();
         if (err) return res.status(500).json({ error: err.message });
@@ -4391,12 +4433,22 @@ app.post('/api/vacations/range', requireCalendarRole('editor'), (req, res) => {
   if (!startDate || !endDate || !userId) {
     return res.status(400).json({ error: 'startDate, endDate, and userId are required' });
   }
+  if (!VALID_VACATION_USER_IDS.has(userId)) {
+    return res.status(400).json({ error: 'Invalid userId' });
+  }
 
   const start = parseDateOnly(startDate);
   const end = parseDateOnly(endDate);
   
   if (!start || !end) {
      return res.status(400).json({ error: 'Invalid dates' });
+  }
+  if (end < start) {
+    return res.status(400).json({ error: 'endDate must be on or after startDate' });
+  }
+  const daySpan = Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
+  if (daySpan > MAX_VACATION_RANGE_DAYS) {
+    return res.status(400).json({ error: `Date range too large (max ${MAX_VACATION_RANGE_DAYS} days)` });
   }
 
   const db = openDb();
@@ -4526,6 +4578,9 @@ async function loadSchoolHolidaySourceYear(year, stateCode) {
   try {
     const response = await axios.get(`https://schulferien-api.de/api/v1/${year}/${stateCode}/`, { timeout: 3000 });
     const school = normalizeSchoolHolidayRows(response.data);
+    if (schoolHolidayCache.size >= 200) {
+      schoolHolidayCache.delete(schoolHolidayCache.keys().next().value);
+    }
     schoolHolidayCache.set(`${year}-${stateCode}`, {
       school,
       fetchedAt: Date.now(),
@@ -4550,7 +4605,10 @@ async function loadSchoolHolidaySourceYear(year, stateCode) {
     if (STATIC_HOLIDAYS[stateCode]?.[year]) {
       const school = normalizeSchoolHolidayRows(STATIC_HOLIDAYS[stateCode][year].school);
       const message = `Die Live-Quelle fuer ${stateCode} antwortete nicht (${error.message}). Es werden hinterlegte Feriendaten verwendet.`;
-      schoolHolidayCache.set(`${year}-${stateCode}`, {
+      if (schoolHolidayCache.size >= 200) {
+      schoolHolidayCache.delete(schoolHolidayCache.keys().next().value);
+    }
+    schoolHolidayCache.set(`${year}-${stateCode}`, {
         school,
         fetchedAt: Date.now(),
         ttlMs: HOLIDAY_FALLBACK_CACHE_TTL_MS,
@@ -4593,7 +4651,11 @@ async function loadSchoolHolidaysForCalendarYear(year, stateCode) {
 
 // GET /api/holidays (Dynamic with Fallback)
 app.get('/api/holidays', async (req, res) => {
-    const year = Number(req.query.year) || new Date().getFullYear();
+    const rawYear = req.query.year;
+    const year = rawYear === undefined || rawYear === '' ? new Date().getFullYear() : Number(rawYear);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      return res.status(400).json({ error: 'Invalid year (allowed: 2000-2100)' });
+    }
     const stateCode = String(req.query.state || 'BY').toUpperCase();
     if (!VALID_STATE_CODES.has(stateCode)) {
       return res.status(400).json({ error: `Unsupported state: ${stateCode}` });

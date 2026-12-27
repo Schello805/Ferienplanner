@@ -15,16 +15,22 @@ export function validatePublicBaseUrl({ publicBaseUrl, nodeEnv }) {
   }
 }
 
-export function buildAllowedOrigins({ port, publicBaseUrl }) {
-  const origins = new Set([
-    `http://localhost:${port}`,
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'http://localhost:4173',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:4173',
-  ]);
+export function buildAllowedOrigins({ port, publicBaseUrl, nodeEnv = process.env.NODE_ENV }) {
+  const origins = new Set();
+
+  if (nodeEnv !== 'production') {
+    for (const devOrigin of [
+      `http://localhost:${port}`,
+      'http://localhost:3000',
+      'http://localhost:5173',
+      'http://localhost:4173',
+      'http://127.0.0.1:3000',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:4173',
+    ]) {
+      origins.add(devOrigin);
+    }
+  }
 
   const normalizedBaseUrl = String(publicBaseUrl || '').trim();
   if (normalizedBaseUrl) {

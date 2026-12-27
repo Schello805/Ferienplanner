@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import axios from 'axios';
 import { getDigestPeriods } from './lib/digest.js';
+import { buildAllowedOrigins } from './lib/http.js';
 
 async function testPasswordRecovery(t) {
   const saved = { ...process.env };
@@ -932,4 +933,132 @@ test('manual digest requires SMTP, prevents duplicate runs and reports delivery 
       if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
     }
   }
+});
+
+test('buildAllowedOrigins excludes localhost origins in production', () => {
+  const prodOrigins = buildAllowedOrigins({
+    port: 3000,
+    publicBaseUrl: 'https://mein-ferienplaner.de',
+    nodeEnv: 'production',
+  });
+  assert.equal(prodOrigins.has('https://mein-ferienplaner.de'), true);
+  assert.equal(prodOrigins.has('https://www.mein-ferienplaner.de'), true);
+  assert.equal(prodOrigins.has('http://localhost:3000'), false);
+  assert.equal(prodOrigins.has('http://localhost:5173'), false);
+
+  const devOrigins = buildAllowedOrigins({
+    port: 3000,
+    publicBaseUrl: 'https://mein-ferienplaner.de',
+    nodeEnv: 'development',
+  });
+  assert.equal(devOrigins.has('http://localhost:5173'), true);
+});
+
+test('vacations and holidays endpoints enforce input bounds and valid userId values', async () => {
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'updated12345' }),
+  });
+  assert.equal(login.response.status, 200);
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${login.data.token}`,
+  };
+
+  const tooLargeRange = await request('/api/vacations/range', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ startDate: '2020-01-01', endDate: '2030-01-01', userId: 'p1' }),
+  });
+  assert.equal(tooLargeRange.response.status, 400);
+
+  const invertedRange = await request('/api/vacations/range', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ startDate: '2026-08-10', endDate: '2026-08-01', userId: 'p1' }),
+  });
+  assert.equal(invertedRange.response.status, 400);
+
+  const invalidRangeUser = await request('/api/vacations/range', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ startDate: '2026-08-01', endDate: '2026-08-03', userId: 'attacker' }),
+  });
+  assert.equal(invalidRangeUser.response.status, 400);
+
+  const validRange = await request('/api/vacations/range', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ startDate: '2026-08-01', endDate: '2026-08-03', userId: 'both' }),
+  });
+  assert.equal(validRange.response.status, 200);
+
+  const invalidSingleUser = await request('/api/vacations', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ date: '2026-08-04', userId: 'invalid' }),
+  });
+  assert.equal(invalidSingleUser.response.status, 400);
+
+  const invalidSingleDate = await request('/api/vacations', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ date: 'not-a-date', userId: 'p1' }),
+  });
+  assert.equal(invalidSingleDate.response.status, 400);
+
+  const invalidHolidayYear = await request('/api/holidays?year=9999&state=BY', {
+    headers: { Authorization: `Bearer ${login.data.token}` },
+  });
+  assert.equal(invalidHolidayYear.response.status, 400);
+});
+
+test('delete-account removes related user records and clears session cookies', async () => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync('deleteMe1234', salt, 64).toString('hex');
+  const tempUserId = await withDb(async (db) => (
+    await db.run(
+      'INSERT INTO users (username, email, emailVerified, passwordHash, passwordSalt, isAdmin) VALUES (?, ?, 1, ?, ?, 0)',
+      ['delete-me-user', 'delete-me@example.test', hash, salt]
+    )
+  ).lastID);
+
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'delete-me-user', password: 'deleteMe1234' }),
+  });
+  assert.equal(login.response.status, 200);
+  const token = login.data.token;
+  const calendarId = login.data.calendar.id;
+
+  await request('/api/notifications/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ enabled: true }),
+  });
+  await request('/api/calendar/recurring-rules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ userKey: 'p1', rules: [{ frequency: 'weekly', days: [5] }] }),
+  });
+
+  const del = await request('/api/auth/delete-account', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ password: 'deleteMe1234' }),
+  });
+  assert.equal(del.response.status, 200);
+  const setCookie = del.response.headers.get('set-cookie') || '';
+  assert.match(setCookie, /ferienplanerAuthToken=.*Max-Age=0/);
+
+  const remaining = await withDb(async (db) => ({
+    rules: await db.get('SELECT COUNT(*) AS count FROM calendar_recurring_rules WHERE calendarId = ?', [calendarId]),
+    notif: await db.get('SELECT COUNT(*) AS count FROM notification_settings WHERE userId = ?', [tempUserId]),
+    memberships: await db.get('SELECT COUNT(*) AS count FROM calendar_memberships WHERE userId = ?', [tempUserId]),
+  }));
+  assert.equal(Number(remaining.rules.count), 0);
+  assert.equal(Number(remaining.notif.count), 0);
+  assert.equal(Number(remaining.memberships.count), 0);
 });
