@@ -12,7 +12,7 @@ export const PrivacyPage = () => {
           <div className="font-extrabold">Verantwortlicher</div>
           <div className="mt-2 space-y-1">
             <div>Michael Schellenberger</div>
-            <div>Ziegeleistrasse, 91572 Bechhofen, Deutschland</div>
+            <div>Ziegeleistraße 32, 91572 Bechhofen, Deutschland</div>
             <div>E-Mail: info@schellenberger.biz</div>
           </div>
         </div>
@@ -39,12 +39,18 @@ export const PrivacyPage = () => {
           <div className="font-extrabold">Hosting / Betrieb</div>
           <div className="mt-2 space-y-2">
             <div>
-              Der Dienst wird aktuell privat betrieben (Proxmox-Host, LXC-Container im Heimnetz). Es werden keine externen
-              Hosting-Anbieter eingesetzt, sofern nicht ausdrücklich anders angegeben.
+              Der Dienst wird auf einem virtuellen Server (VPS) bei der IONOS SE (Elgendorfer Str. 57, 56410 Montabaur,
+              Deutschland) betrieben. Die Übertragung erfolgt verschlüsselt per HTTPS/TLS über einen vorgelagerten
+              Nginx-Reverse-Proxy.
             </div>
             <div>
-              Proxmox/Container-/Reverse-Proxy-Komponenten können technisch bedingt Protokolldaten erzeugen. Eine gezielte
-              Auswertung zu Marketingzwecken findet nicht statt.
+              Der Einsatz von IONOS erfolgt auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem
+              sicheren und zuverlässigen Betrieb der Webapp) sowie im Rahmen einer Auftragsverarbeitung gemäß Art. 28 DSGVO.
+            </div>
+            <div>
+              Webserver-, Reverse-Proxy- und Sicherheitskomponenten (z. B. Brute-Force-Schutz und Rate-Limiting) verarbeiten
+              technisch bedingt Zugriffs- und Protokolldaten (insbesondere IP-Adresse, Zeitpunkt, aufgerufene URL und Statuscode).
+              Eine Auswertung zu Marketingzwecken findet nicht statt.
             </div>
           </div>
         </div>
@@ -77,11 +83,16 @@ export const PrivacyPage = () => {
           <div className="font-extrabold">Speicherdauer</div>
           <div className="mt-2 space-y-2">
             <div>
-              Kontodaten und Kalenderdaten werden gespeichert, solange das Konto besteht. Sessions werden zeitlich befristet gespeichert.
+              Kontodaten und Kalenderdaten werden gespeichert, solange das Konto besteht. Anmeldesitzungen (Sessions) werden
+              zeitlich befristet (maximal 30 Tage) gespeichert.
             </div>
             <div>
-              Server-Logs (sofern vorhanden) werden nur so lange gespeichert, wie es für Betrieb und Sicherheit erforderlich ist.
-              Admin-Auditlogs sind nur für Administratoren dieser Installation einsehbar und werden nach 90 Tagen automatisch gelöscht.
+              Unbestätigte Registrierungen (unverifizierte Konten) werden nach 7 Tagen automatisch gelöscht. Links zum
+              Zurücksetzen des Passworts sind 30 Minuten gültig, E-Mail-Bestätigungslinks 24 Stunden.
+            </div>
+            <div>
+              Server-Logs werden nur so lange gespeichert, wie es für Betrieb und Sicherheit erforderlich ist.
+              Admin-Auditlogs, abgelaufene Einladungen und technische Betriebsmetriken werden nach 90 Tagen automatisch gelöscht.
             </div>
           </div>
         </div>
@@ -90,8 +101,9 @@ export const PrivacyPage = () => {
           <div className="font-extrabold">E-Mail-Versand</div>
           <div className="mt-2 space-y-2">
             <div>
-              Für Verifikations- und System-E-Mails wird ein SMTP-Server verwendet. Dabei wird mindestens die Empfängeradresse verarbeitet.
-              Der Versand erfolgt aktuell über den Domain-/Mailanbieter febas.net (SMTP: mail.febas.net).
+              Für Verifikations-, Passwort-Reset-, Einladungs-, Benachrichtigungs- und Feedback-E-Mails wird ein SMTP-Server
+              verwendet. Dabei werden die Empfängeradresse sowie die jeweiligen Nachrichteninhalte verarbeitet.
+              Der Versand erfolgt über den Domain-/Mailanbieter febas.net (SMTP: mail.febas.net).
             </div>
           </div>
         </div>
@@ -115,9 +127,18 @@ export const PrivacyPage = () => {
         <div>
           <div className="font-extrabold">Rechte der betroffenen Personen</div>
           <div className="mt-2 space-y-2">
-            <div>Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit, Widerspruch.</div>
+            <div>
+              Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16 DSGVO), Löschung (Art. 17 DSGVO),
+              Einschränkung der Verarbeitung (Art. 18 DSGVO), Datenübertragbarkeit (Art. 20 DSGVO) sowie Widerspruch gegen
+              bestimmte Verarbeitungen (Art. 21 DSGVO). Eine erteilte Einwilligung kannst du jederzeit mit Wirkung für die
+              Zukunft widerrufen (Art. 7 Abs. 3 DSGVO).
+            </div>
             <div>
               Die Löschung deines Kontos inklusive Kalender und gespeicherter Daten kannst du direkt in der App im Bereich <strong>Profil</strong> auslösen.
+            </div>
+            <div>
+              Zudem besteht ein Beschwerderecht bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO), z. B. beim
+              Bayerischen Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach.
             </div>
           </div>
         </div>
